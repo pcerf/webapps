@@ -190,7 +190,7 @@
   .ref-item.kept { background: var(--kept-bg); border-style: dashed; }
 
   .ref-item .ref-id {
-    font-family: var(--font-mono); font-size: 12px; font-weight: 700;
+    font-family: var(--font-mono); font-size: 12px; font-weight: 400;
     color: var(--identifier); background: var(--identifier-bg);
     padding: 2px 7px; border-radius: 3px; margin-right: 8px; white-space: nowrap;
   }
@@ -389,7 +389,7 @@
     padding: 12px 14px; font-size: 12px; line-height: 1.55;
     font-family: var(--font-ui); pointer-events: none;
   }
-  .cite-tooltip .cite-tt-id { font-family: var(--font-mono); font-weight: 700; color: var(--accent); margin-right: 6px; }
+  .cite-tooltip .cite-tt-id { font-family: var(--font-mono); font-weight: 400; color: var(--accent); margin-right: 6px; }
   .cite-tooltip .cite-tt-err { color: var(--error); font-style: italic; }
 
   .resolve-log {
@@ -448,6 +448,15 @@
     max-height: 60px; overflow-y: auto;
   }
   .llm-status.visible { display: block; }
+  .key-tools { display: flex; gap: 4px; align-items: center; }
+  .key-tools .btn { padding: 2px 8px; font-size: 10px; }
+  .key-preview { max-height: 220px; overflow: auto; border: 1px solid var(--border); border-radius: 4px; margin-bottom: 16px; }
+  .key-preview table { width: 100%; border-collapse: collapse; font-family: var(--font-mono); font-size: 11px; }
+  .key-preview td, .key-preview th { padding: 3px 8px; border-bottom: 1px solid var(--border-light); text-align: left; white-space: nowrap; }
+  .key-preview th { position: sticky; top: 0; background: var(--bg-input); font-family: var(--font-ui); font-weight: 600; color: var(--text-muted); }
+  .key-preview td.changed { color: var(--accent); }
+  .key-tokens { font-size: 11px; color: var(--text-muted); line-height: 1.6; margin: -6px 0 12px; }
+  .key-tokens code { font-family: var(--font-mono); background: var(--bg-input); padding: 0 3px; border-radius: 2px; cursor: pointer; }
   .llm-provider-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
   .llm-provider-tabs label {
     flex: 1; display: flex; align-items: center; gap: 6px; margin: 0;
@@ -516,6 +525,7 @@
     <div class="export-options" title="Optional fields included in the .bib export">
       <label><input type="checkbox" id="exportIncludeSummaries" checked>AI summaries</label>
       <label><input type="checkbox" id="exportIncludeAbstracts" checked>Abstracts</label>
+      <label title="Highlight references kept as-is (no resolvable identifier) in yellow when copying"><input type="checkbox" id="exportMarkKept">Mark kept</label>
       <label title="Use the original first-word key from each input line as the BibTeX citation key"><input type="checkbox" id="exportUseOriginalKeys" checked>Original keys</label>
     </div>
     <span style="width:1px;height:20px;background:var(--border);margin:0 8px"></span>
@@ -553,6 +563,12 @@
     <div class="panel-header">
       <span>Formatted Output</span>
       <div class="badge-group">
+        <span class="key-tools">
+          <button class="btn btn-sm btn-outline" id="btnFormatKeys" title="Rename all reference keys using the key format from settings (also updates the BibTeX cache and Cite MD text)">Format keys</button>
+          <button class="btn btn-sm btn-outline" id="btnKeySettings" title="Key format settings">&#9881;</button>
+          <button class="btn btn-sm btn-outline" id="btnSortRefs" title="Sort references by key (natural order)">Sort output</button>
+          <button class="btn btn-sm btn-outline" id="btnCopyKeyMap" title="Copy a table mapping old keys to new keys">Copy key map</button>
+        </span>
         <button class="btn btn-sm btn-outline" id="btnToggleSummaries" style="display:none;padding:2px 8px;font-size:9px" title="Collapse/expand all AI summaries">▼ Summaries</button>
         <span class="badge" id="refCount" style="display:none">0</span>
         <span class="badge-subtle" id="statsKept" style="display:none;background:var(--kept-bg);color:var(--kept-color)">0 kept</span>
@@ -613,6 +629,52 @@
 <div class="status-tooltip" id="statusTooltip">
   <span class="tt-title" id="stTitle">Status</span>
   <div id="stContent"></div>
+</div>
+
+<div class="modal-overlay" id="keyModal">
+  <div class="modal" style="max-width:640px">
+    <h3>Key format</h3>
+    <label for="keyPreset">Preset</label>
+    <select id="keyPreset">
+      <option value="{n}">Numeric — 1, 2, 3</option>
+      <option value="{Auth}{year}">Author + year — Vaswani2017</option>
+      <option value="{Auth}_{year}">Author_year — Vaswani_2017</option>
+      <option value="{Auth}:{year}">Author:year — Vaswani:2017</option>
+      <option value="{Auth}{yy}">Author + short year — Vaswani17</option>
+      <option value="{AuthEtAl}{year}">Author et al. + year — VaswaniEtAl2017</option>
+      <option value="{Auth}{year}{Title}">Author + year + title word — Vaswani2017Attention</option>
+      <option value="{auth}{year}{title}">Google Scholar — vaswani2017attention</option>
+      <option value="{auth}{Title3}{year}">Zotero / Better BibTeX — vaswaniAttentionAllYou2017</option>
+      <option value="{Alpha}{yy}">BibTeX alpha — VSP17</option>
+      <option value="{ALPHA}{year}">Initials + year — VSP2017</option>
+      <option value="custom">Custom template…</option>
+    </select>
+    <label for="keyTemplate">Template</label>
+    <input type="text" class="llm-text" id="keyTemplate" spellcheck="false" value="{Auth}{year}">
+    <div class="key-tokens">Tokens (click to insert):
+      <code>{Auth}</code> first author &middot; <code>{AuthEtAl}</code> Auth / AuthAuth / AuthEtAl &middot; <code>{Auths}</code> up to 3 authors &middot;
+      <code>{Alpha}</code> alpha-style letters &middot; <code>{year}</code> <code>{yy}</code> &middot;
+      <code>{Title}</code> first title word &middot; <code>{Title3}</code> first 3 title words &middot;
+      <code>{Journal}</code> journal initials &middot; <code>{n}</code> position &middot; <code>{key}</code> current key.
+      Capitalisation of the token sets the case: <code>{auth}</code> lower, <code>{Auth}</code> capitalised, <code>{AUTH}</code> upper.</div>
+    <label for="keyBrackets">Brackets</label>
+    <select id="keyBrackets">
+      <option value="keep">Keep as in input</option>
+      <option value="[]">[key]</option>
+      <option value="()">(key)</option>
+      <option value="">none</option>
+    </select>
+    <label class="llm-inline"><input type="checkbox" id="keyGuessUnresolved">Guess author/year from the text of unresolved (kept) references</label>
+    <label class="llm-inline"><input type="checkbox" id="keyRenameCiteMd" checked>Also rename citations in the Cite MD text</label>
+    <div class="llm-hint">Duplicate keys get a, b, c… suffixes. Unresolved references keep their key unless the template only uses <code>{n}</code>/<code>{key}</code> or guessing is enabled.</div>
+    <label>Preview</label>
+    <div class="key-preview" id="keyPreview"></div>
+    <div class="modal-actions">
+      <button class="btn btn-sm btn-outline" id="keyCancel">Cancel</button>
+      <button class="btn btn-sm btn-outline" id="keySave">Save</button>
+      <button class="btn btn-sm btn-primary" id="keyApply">Format keys</button>
+    </div>
+  </div>
 </div>
 
 <div class="modal-overlay" id="llmModal">
@@ -705,6 +767,7 @@ Year: {year}
   const exportIncludeSummaries = $('exportIncludeSummaries');
   const exportIncludeAbstracts = $('exportIncludeAbstracts');
   const exportUseOriginalKeys  = $('exportUseOriginalKeys');
+  const exportMarkKept         = $('exportMarkKept');
   const btnClear    = $('btnClear');
   const btnUndo     = $('btnUndo');
   const btnRedo     = $('btnRedo');
@@ -1950,7 +2013,7 @@ Year: {year}
         padding: 12px 14px; font-size: 13px; line-height: 1.55; pointer-events: none;
       }
       #citeTooltip .cite-tt-id { font-family: ui-monospace, monospace;
-        font-weight: 700; color: var(--accent); margin-right: 6px; }
+        font-weight: 400; color: var(--accent); margin-right: 6px; }
       #citeTooltip a.link-doi { color: var(--doi); }
       #citeTooltip a.link-arxiv { color: var(--arxiv); }
       #citeTooltip a.link-pmid { color: var(--pmid); }
@@ -2679,6 +2742,333 @@ Year: {year}
     setTimeout(() => progressBar.classList.remove('active'), 500);
   }
 
+  /* ═══ Reference keys: format / sort / mapping ═══ */
+  const KEY_SETTINGS_KEY = 'refformat.keySettings';
+  const keyModal = $('keyModal');
+  const keyPresetEl = $('keyPreset'), keyTemplateEl = $('keyTemplate'), keyBracketsEl = $('keyBrackets');
+  const keyGuessEl = $('keyGuessUnresolved'), keyRenameCiteMdEl = $('keyRenameCiteMd');
+  // current full id -> list of original full ids (one per line carrying that id), before the first rename this session
+  let keyOrigins = new Map();
+  /** Look up (and consume) the original id of a line, given a working copy of keyOrigins. */
+  function takeOrigin(work, id) {
+    const arr = work.get(id);
+    return arr && arr.length ? arr.shift() : id;
+  }
+  const cloneOrigins = m => new Map([...m].map(([k, v]) => [k, v.slice()]));
+
+  const TITLE_STOPWORDS = new Set(('a an the of on in for and or to with from by at as is are be its it into via '
+    + 'towards toward about over under between using based new do does what how why when can we our').split(' '));
+
+  function asciiFold(str) {
+    return String(str || '')
+      .replace(/ß/g, 'ss').replace(/[Ææ]/g, m => m === 'Æ' ? 'Ae' : 'ae').replace(/[Œœ]/g, m => m === 'Œ' ? 'Oe' : 'oe')
+      .replace(/[Øø]/g, m => m === 'Ø' ? 'O' : 'o').replace(/[Łł]/g, m => m === 'Ł' ? 'L' : 'l')
+      .replace(/[Đđ]/g, m => m === 'Đ' ? 'D' : 'd').replace(/[Þþ]/g, m => m === 'Þ' ? 'Th' : 'th')
+      .normalize('NFD').replace(/[\u0300-\u036f]/g, '');
+  }
+  const keyClean = str => asciiFold(str).replace(/[^A-Za-z0-9]/g, '');
+  const capFirst = str => str ? str[0].toUpperCase() + str.slice(1) : str;
+
+  function splitBrackets(id) {
+    const m = /^([\[({<]?)(.*?)([\])}>]?)$/.exec(id || '');
+    return m ? { open: m[1], bare: m[2], close: m[3] } : { open: '', bare: id || '', close: '' };
+  }
+
+  function authorFamily(a) {
+    if (!a) return '';
+    const fam = a.family || (a.full || '').split(/\s+/).pop();
+    return keyClean(fam);
+  }
+
+  function titleWords(title) {
+    const t = asciiFold(decodeEntities(String(title || '').replace(/<[^>]+>/g, ' ')));
+    return t.split(/[^A-Za-z0-9]+/).filter(w => w && !TITLE_STOPWORDS.has(w.toLowerCase()));
+  }
+
+  /** Key-relevant fields of a reference: from metadata, or guessed from its raw text. */
+  function keyFields(ref, guess) {
+    const meta = ref.key ? fetchedMeta[ref.key] : null;
+    if (meta) {
+      return { authors: (meta.authors || []).map(authorFamily).filter(Boolean),
+               year: meta.year ? String(meta.year) : '', title: meta.title || '', journal: meta.journal || '' };
+    }
+    if (!guess) return null;
+    const text = ref.rest || '';
+    const fam = (text.match(/[A-Za-zÀ-ɏ'’\-]{2,}/) || [''])[0];
+    const yr = (text.match(/\b(1[89]\d{2}|20\d{2})\b/) || [''])[0];
+    if (!fam && !yr) return null;
+    return { authors: fam ? [keyClean(fam)] : [], year: yr, title: '', journal: '' };
+  }
+
+  function applyCase(name, value) {
+    if (name === name.toUpperCase()) return value.toUpperCase();
+    if (name === name.toLowerCase()) return value.toLowerCase();
+    return capFirst(value);
+  }
+
+  function tokenValue(tok, f, ref, n) {
+    const t = tok.toLowerCase();
+    const au = f ? f.authors : [];
+    switch (t) {
+      case 'n': return String(n);
+      case 'key': return splitBrackets(ref.id).bare;
+      case 'year': return f?.year || 'nd';
+      case 'yy': return f?.year ? f.year.slice(-2) : 'nd';
+    }
+    if (!f) return '';
+    switch (t) {
+      case 'auth': return applyCase(tok, au[0] || 'Anon');
+      case 'authetal': {
+        const first = applyCase(tok.slice(0, 4), au[0] || 'Anon');
+        if (au.length === 2) return first + applyCase(tok.slice(0, 4), au[1]);
+        if (au.length > 2) return first + applyCase(tok.slice(4), 'EtAl');
+        return first;
+      }
+      case 'auths': return au.slice(0, 3).map(a => applyCase(tok, a)).join('') || applyCase(tok, 'Anon');
+      case 'alpha': {
+        let v;
+        if (!au.length) v = 'Anon';
+        else if (au.length === 1) v = au[0].slice(0, 3);
+        else if (au.length <= 4) v = au.map(a => a[0].toUpperCase()).join('');
+        else v = au.slice(0, 3).map(a => a[0].toUpperCase()).join('');
+        return tok === 'ALPHA' ? v.toUpperCase() : tok === 'alpha' ? v.toLowerCase() : v;
+      }
+      case 'title': return applyCase(tok, (titleWords(f.title)[0] || '').toLowerCase());
+      case 'title3': return titleWords(f.title).slice(0, 3).map(w => applyCase(tok, w.toLowerCase())).join('');
+      case 'journal': {
+        const v = titleWords(f.journal).map(w => w[0]).join('');
+        return tok === tok.toLowerCase() ? v.toLowerCase() : v.toUpperCase();
+      }
+    }
+    return '{' + tok + '}';
+  }
+
+  const TOKEN_RE = /\{([A-Za-z0-9]+)\}/g;
+  function templateNeedsMeta(tpl) {
+    return [...tpl.matchAll(TOKEN_RE)].some(m => !/^(n|key)$/i.test(m[1]));
+  }
+
+  function suffixLetters(i) { // 0 -> a, 25 -> z, 26 -> aa
+    let out = '';
+    i++;
+    while (i > 0) { i--; out = String.fromCharCode(97 + (i % 26)) + out; i = Math.floor(i / 26); }
+    return out;
+  }
+
+  function getKeySettings() {
+    return {
+      template: keyTemplateEl.value.trim() || '{Auth}{year}',
+      brackets: keyBracketsEl.value,
+      guess: keyGuessEl.checked,
+      renameCiteMd: keyRenameCiteMdEl.checked
+    };
+  }
+
+  function saveKeySettings() {
+    try { localStorage.setItem(KEY_SETTINGS_KEY, JSON.stringify({ ...getKeySettings(), preset: keyPresetEl.value })); } catch(_) {}
+  }
+
+  function loadKeySettings() {
+    let st;
+    try { st = JSON.parse(localStorage.getItem(KEY_SETTINGS_KEY) || 'null'); } catch(_) {}
+    if (st) {
+      if (st.template) keyTemplateEl.value = st.template;
+      if (st.brackets != null) keyBracketsEl.value = st.brackets;
+      keyGuessEl.checked = !!st.guess;
+      keyRenameCiteMdEl.checked = st.renameCiteMd !== false;
+    }
+    syncKeyPreset();
+  }
+
+  function syncKeyPreset() {
+    const tpl = keyTemplateEl.value.trim();
+    keyPresetEl.value = [...keyPresetEl.options].some(o => o.value === tpl) ? tpl : 'custom';
+  }
+
+  /** Compute new full ids (with brackets) for every parsed ref, in order. */
+  function computeNewKeys(settings = getKeySettings()) {
+    const tpl = settings.template;
+    const needsMeta = templateNeedsMeta(tpl);
+    const fixedKeys = new Set();
+    const cand = parsedRefs.map((ref, i) => {
+      const f = keyFields(ref, settings.guess);
+      if (needsMeta && !f) { fixedKeys.add(splitBrackets(ref.id).bare); return null; }
+      let bare = tpl.replace(TOKEN_RE, (_, tok) => tokenValue(tok, f, ref, i + 1));
+      bare = bare.replace(/[^A-Za-z0-9_.:\-]/g, '');
+      return { bare: bare || 'ref' + (i + 1), ident: ref.key || ('line:' + i) };
+    });
+
+    // Disambiguate: same base key for different references -> a, b, c…
+    const groups = new Map();
+    cand.forEach((c, i) => { if (c) { if (!groups.has(c.bare)) groups.set(c.bare, []); groups.get(c.bare).push(i); } });
+    const used = new Set(fixedKeys);
+    for (const [base, idxs] of groups) {
+      const idents = [...new Set(idxs.map(i => cand[i].ident))];
+      if (idents.length === 1 && !fixedKeys.has(base)) { used.add(base); continue; }
+      let n = 0;
+      const byIdent = new Map();
+      for (const ident of idents) {
+        let k;
+        do { k = base + suffixLetters(n++); } while (used.has(k));
+        used.add(k); byIdent.set(ident, k);
+      }
+      idxs.forEach(i => { cand[i].bare = byIdent.get(cand[i].ident); });
+    }
+
+    return parsedRefs.map((ref, i) => {
+      if (!cand[i]) return ref.id;
+      const b = splitBrackets(ref.id);
+      const [open, close] = settings.brackets === 'keep' ? [b.open, b.close]
+        : settings.brackets === '' ? ['', ''] : [settings.brackets[0], settings.brackets[1]];
+      return open + cand[i].bare + close;
+    });
+  }
+
+  /** Re-parse the reference lines of the textarea, keeping the in-memory metadata. */
+  function syncParsedRefs(text = input.value) {
+    const cached = readBibtexCache(text);
+    for (const k in cached.metaStore) if (!fetchedMeta[k]) fetchedMeta[k] = cached.metaStore[k];
+    for (const k in cached.abstractStore) if (!abstracts[k]) abstracts[k] = cached.abstractStore[k];
+    for (const k in cached.summaryStore) if (!summaries[k]) summaries[k] = cached.summaryStore[k];
+    const citeKeyMap = {};
+    for (const rkey of Object.keys(cached.citeKeyStore || {})) {
+      const ck = cached.citeKeyStore[rkey];
+      if (ck && !citeKeyMap[ck]) citeKeyMap[ck] = rkey;
+    }
+    parsedRefs = parseLines(text, citeKeyMap);
+  }
+
+  /** Replace the textarea content while keeping it on the browser's undo stack. */
+  function setInputUndoable(text) {
+    input.focus();
+    input.select();
+    let ok = false;
+    try { ok = document.execCommand('insertText', false, text); } catch(_) {}
+    if (!ok || input.value !== text) input.value = text;
+    input.setSelectionRange(0, 0);
+    input.scrollTop = 0;
+    input.dispatchEvent(new Event('input'));
+  }
+
+  /** Rewrite the textarea's reference lines (id + rest) and refresh the BibTeX cache, as one undo step. */
+  function commitRefs(refs) {
+    const [, bibPart] = splitBibtex(input.value);
+    const refPart = refs.map(r => (r.id + (r.rest ? ' ' + r.rest : ''))).join('\n');
+    let text = refPart + (bibPart ? ('\n\n' + BIBTEX_SEP + bibPart) : '\n');
+    syncParsedRefs(text);
+    if (Object.keys(fetchedMeta).length) {
+      const originalKeys = exportUseOriginalKeys.checked ? buildOriginalKeysMap() : null;
+      text = refPart + buildBibtexSection({ originalKeys });
+    }
+    setInputUndoable(text);
+    renderOutput();
+  }
+
+  function renameCitationsInCiteMd(map) {
+    const el = $('citeMdInput');
+    if (!el.value || !map.size) return 0;
+    let count = 0;
+    const sub = k => { if (map.has(k)) { count++; return map.get(k); } return k; };
+    el.value = el.value
+      .replace(/\[(@?)([A-Za-z0-9_.:\-]+)\](?!\()/g, (full, at, k) => map.has(k) ? '[' + at + sub(k) + ']' : full)
+      .replace(/(^|[\s(,;:\[])@([A-Za-z0-9_.:\-]+)/g, (full, pre, k) => map.has(k) ? pre + '@' + sub(k) : full);
+    return count;
+  }
+
+  function flashBtn(btn, text, ms = 1500) {
+    const orig = btn.dataset.label || btn.textContent;
+    btn.dataset.label = orig;
+    btn.textContent = text;
+    clearTimeout(btn._flashT);
+    btn._flashT = setTimeout(() => { btn.textContent = orig; }, ms);
+  }
+
+  function doFormatKeys() {
+    syncParsedRefs();
+    if (!parsedRefs.length) { flashBtn($('btnFormatKeys'), 'No refs'); return; }
+    const settings = getKeySettings();
+    const newIds = computeNewKeys(settings);
+    const bareMap = new Map(); // old bare -> new bare, for Cite MD
+    const newOrigins = new Map();
+    const work = cloneOrigins(keyOrigins);
+    let changed = 0;
+    parsedRefs.forEach((ref, i) => {
+      const nid = newIds[i];
+      if (!newOrigins.has(nid)) newOrigins.set(nid, []);
+      newOrigins.get(nid).push(takeOrigin(work, ref.id));
+      if (nid !== ref.id) {
+        changed++;
+        const ob = splitBrackets(ref.id).bare, nb = splitBrackets(nid).bare;
+        if (ob !== nb && !bareMap.has(ob)) bareMap.set(ob, nb);
+      }
+    });
+    keyOrigins = newOrigins;
+    if (!changed) { flashBtn($('btnFormatKeys'), 'No changes'); return; }
+    commitRefs(parsedRefs.map((r, i) => ({ id: newIds[i], rest: r.rest })));
+    let citeNote = '';
+    if (settings.renameCiteMd) {
+      const n = renameCitationsInCiteMd(bareMap);
+      if (n) { citeNote = ', ' + n + ' citation(s) in Cite MD'; if (citeMdModal?.classList.contains('visible')) renderCiteMdPreview(); }
+    }
+    showResolveLog(false);
+    rlog('Renamed ' + changed + ' key(s)' + citeNote + ' — use "Copy key map" for the old → new table, Undo to revert.', 'ok');
+    flashBtn($('btnFormatKeys'), changed + ' renamed');
+  }
+
+  const keyCollator = new Intl.Collator(undefined, { numeric: true, sensitivity: 'base' });
+  function doSortRefs() {
+    syncParsedRefs();
+    if (parsedRefs.length < 2) return;
+    const sorted = parsedRefs.map((r, i) => ({ r, i })).sort((a, b) =>
+      keyCollator.compare(splitBrackets(a.r.id).bare, splitBrackets(b.r.id).bare) || a.i - b.i).map(x => x.r);
+    if (sorted.every((r, i) => r === parsedRefs[i])) { flashBtn($('btnSortRefs'), 'Already sorted'); return; }
+    commitRefs(sorted);
+    flashBtn($('btnSortRefs'), 'Sorted \u2713');
+  }
+
+  function shortRefLabel(ref) {
+    const meta = ref.key ? fetchedMeta[ref.key] : null;
+    if (meta) {
+      const a = meta.authors || [];
+      const fam = a[0] ? (a[0].family || a[0].full) : '';
+      const who = fam + (a.length > 2 ? ' et al.' : a.length === 2 ? ' & ' + (a[1].family || a[1].full) : '');
+      const title = decodeEntities(String(meta.title || '').replace(/<[^>]+>/g, ''));
+      return (who ? who + ' ' : '') + '(' + (meta.year || 'n.d.') + ') ' + title;
+    }
+    const t = ref.rest || '';
+    return t.length > 100 ? t.slice(0, 100) + '\u2026' : t;
+  }
+
+  function doCopyKeyMap() {
+    syncParsedRefs();
+    const btn = $('btnCopyKeyMap');
+    if (!parsedRefs.length) { flashBtn(btn, 'No refs'); return; }
+    if (!keyOrigins.size) { flashBtn(btn, 'No renames yet'); return; }
+    const work = cloneOrigins(keyOrigins);
+    const rows = parsedRefs.map(r => [takeOrigin(work, r.id), r.id, shortRefLabel(r)]);
+    const plain = ['Old key\tNew key\tReference', ...rows.map(r => r.join('\t'))].join('\n');
+    const cell = 'border:1px solid #999;padding:2px 6px';
+    const html = '<table style="border-collapse:collapse"><thead><tr>'
+      + ['Old key', 'New key', 'Reference'].map(h => `<th style="${cell};text-align:left">${h}</th>`).join('')
+      + '</tr></thead><tbody>'
+      + rows.map(r => '<tr>' + r.map((c, j) => `<td style="${cell}${j < 2 ? ';font-family:monospace;white-space:nowrap' : ''}">${esc(c)}</td>`).join('') + '</tr>').join('')
+      + '</tbody></table>';
+    writeClip(plain, html).then(() => flashBtn(btn, 'Copied!'));
+  }
+
+  function renderKeyPreview() {
+    syncParsedRefs();
+    const box = $('keyPreview');
+    if (!parsedRefs.length) { box.innerHTML = '<div style="padding:8px;color:var(--text-muted);font-size:12px">No references yet.</div>'; return; }
+    const newIds = computeNewKeys();
+    box.innerHTML = '<table><thead><tr><th>Current</th><th>New</th><th>Reference</th></tr></thead><tbody>'
+      + parsedRefs.map((r, i) => `<tr><td>${esc(r.id)}</td><td class="${newIds[i] !== r.id ? 'changed' : ''}">${esc(newIds[i])}</td>`
+        + `<td style="font-family:var(--font-ui);color:var(--text-muted)">${esc(shortRefLabel(r).slice(0, 60))}</td></tr>`).join('')
+      + '</tbody></table>';
+  }
+
+  function openKeyModal() { syncKeyPreset(); renderKeyPreview(); keyModal.classList.add('visible'); }
+
   /* ═══ Copy ═══ */
   function writeClip(plainText, htmlText) {
     return navigator.clipboard.write([new ClipboardItem({
@@ -2715,7 +3105,8 @@ Year: {year}
   function getOutputOptions() {
     return {
       includeSummaries: exportIncludeSummaries.checked,
-      includeAbstracts: exportIncludeAbstracts.checked
+      includeAbstracts: exportIncludeAbstracts.checked,
+      markKept: exportMarkKept.checked
     };
   }
 
@@ -2732,15 +3123,16 @@ Year: {year}
     if (formatted) {
       const baseMd = buildRefMd(ref, i);
       plain = baseMd.replace(/\[([^\]]+)\]\(([^)]+)\)/g, '$1');
-      html = `<div style="margin:0 0 0.6em 0">${ref.id ? `<span style="font-family:${'var(--font-mono)'};font-weight:700;margin-right:0.5em">${esc(ref.id)}</span>` : ''}${formatted}`;
+      html = `<div style="margin:0 0 0.6em 0">${ref.id ? `<span style="font-family:${'var(--font-mono)'};font-weight:normal">${esc(ref.id)}</span> ` : ''}${formatted}`;
       if (meta.doi) html += ` <a href="https://doi.org/${esc(meta.doi)}">doi:${esc(meta.doi)}</a>`;
       if (ref.ids?.arxiv && !meta.doi) html += ` <a href="https://arxiv.org/abs/${esc(ref.ids.arxiv)}">arXiv:${esc(ref.ids.arxiv)}</a>`;
       if (ref.ids?.pmid) html += ` <a href="https://pubmed.ncbi.nlm.nih.gov/${esc(ref.ids.pmid)}/">PMID:${esc(ref.ids.pmid)}</a>`;
       html += `</div>`;
       md = baseMd;
     } else {
-      plain = (ref.id ? ref.id + ' ' : '') + (ref.rest || ref.raw || '');
-      html = `<div style="margin:0 0 0.6em 0">${esc(plain)}</div>`;
+      plain = (ref.id ? ref.id + ' ' : '') + (ref.rest || ref.raw || '').trim();
+      const keptStyle = (ref.kept && options.markKept) ? ';background:#fff3b0' : '';
+      html = `<div style="margin:0 0 0.6em 0${keptStyle}">${esc(plain)}</div>`;
       md = plain.trim();
     }
 
@@ -3066,6 +3458,7 @@ Year: {year}
     if (input.value.trim() && !confirm('Clear all references and cached data?')) return;
     input.value = '\n\n' + BIBTEX_SEP + '\n';
     parsedRefs = []; fetchedMeta = {}; abstracts = {}; summaries = {}; statusInfo = {};
+    keyOrigins = new Map();
     btnAbstracts.classList.remove('active'); btnAbstracts.textContent = 'Abstracts';
     btnSummarize.classList.remove('active'); btnSummarize.textContent = 'AI Summaries';
     summariesCollapsed = false; btnToggleSummaries.textContent = '▼ Summaries';
@@ -3222,6 +3615,42 @@ Year: {year}
   });
   loadLlmSettings();
   updateLlmModalUI();
+
+  // Key tools
+  $('btnFormatKeys').addEventListener('click', doFormatKeys);
+  $('btnKeySettings').addEventListener('click', openKeyModal);
+  $('btnSortRefs').addEventListener('click', doSortRefs);
+  $('btnCopyKeyMap').addEventListener('click', doCopyKeyMap);
+  keyPresetEl.addEventListener('change', () => {
+    if (keyPresetEl.value !== 'custom') keyTemplateEl.value = keyPresetEl.value;
+    else keyTemplateEl.focus();
+    renderKeyPreview();
+  });
+  keyTemplateEl.addEventListener('input', () => { syncKeyPreset(); renderKeyPreview(); });
+  [keyBracketsEl, keyGuessEl].forEach(el => el.addEventListener('change', renderKeyPreview));
+  keyModal.querySelectorAll('.key-tokens code').forEach(c => {
+    if (!/^\{[A-Za-z0-9]+\}$/.test(c.textContent)) return;
+    c.title = 'Insert';
+    c.addEventListener('click', () => {
+      const el = keyTemplateEl, a = el.selectionStart ?? el.value.length, b = el.selectionEnd ?? a;
+      el.value = el.value.slice(0, a) + c.textContent + el.value.slice(b);
+      el.focus(); el.setSelectionRange(a + c.textContent.length, a + c.textContent.length);
+      syncKeyPreset(); renderKeyPreview();
+    });
+  });
+  $('keyCancel').addEventListener('click', () => { loadKeySettings(); keyModal.classList.remove('visible'); });
+  $('keySave').addEventListener('click', () => { saveKeySettings(); keyModal.classList.remove('visible'); });
+  $('keyApply').addEventListener('click', () => { saveKeySettings(); keyModal.classList.remove('visible'); doFormatKeys(); });
+  loadKeySettings();
+
+  // Keep the last reference reachable above the log / abstract pane
+  if (window.ResizeObserver) {
+    const outputArea = $('outputArea');
+    new ResizeObserver(() => {
+      const h = resolveLog.classList.contains('active') ? resolveLog.offsetHeight : 0;
+      outputArea.style.paddingBottom = (20 + h) + 'px';
+    }).observe(resolveLog);
+  }
 
   /* ── Panel resizer (horizontal) ── */
   const panelResizer = $('panelResizer');
