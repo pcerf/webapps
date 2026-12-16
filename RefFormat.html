@@ -643,6 +643,7 @@
       <div class="llm-row">
         <input type="text" class="llm-text" id="llmApiModel" list="llmApiModelList" placeholder="e.g. gpt-4o-mini, llama3.1:8b" spellcheck="false">
         <button class="btn btn-sm btn-outline" id="llmFetchModels" type="button" title="Query {base}/models">List models</button>
+        <button class="btn btn-sm btn-outline" id="llmTestModel" type="button" title="Send a short test prompt to the selected model">Test model</button>
       </div>
       <datalist id="llmApiModelList"></datalist>
       <label for="llmMaxTokens">Max tokens / temperature</label>
@@ -2532,30 +2533,80 @@ Year: {year}
   }
 
   /** Send a single-turn prompt to the active provider and return the reply text. */
+  /** Remove reasoning blocks some models (Qwen3, DeepSeek-R1, …) emit inline, including an unclosed one cut off by the token limit. */
+  function stripThinking(text) {
+    return String(text || '')
+      .replace(/<think>[\s\S]*?<\/think>/g, '')
+      .replace(/<think>[\s\S]*$/, '')
+      .trim();
+  }
+
+  let llmLastInfo = null; // diagnostics of the last completion (shown by "Test model")
+
+  async function llmApiChat(prompt, maxTokens) {
+    const body = {
+      model: llmApiModelEl.value.trim(),
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: maxTokens,
+      temperature: isNaN(parseFloat(llmTemperatureEl.value)) ? 0.3 : parseFloat(llmTemperatureEl.value)
+    };
+    const r = await fetch(llmApiBase() + '/chat/completions', {
+      method: 'POST', headers: llmApiHeaders(), body: JSON.stringify(body)
+    });
+    if (!r.ok) throw await llmApiError(r);
+    const j = await r.json();
+    const choice = j.choices?.[0] || {};
+    const msg = choice.message || {};
+    const raw = msg.content ?? choice.text ?? '';
+    const reasoningText = msg.reasoning_content || msg.reasoning || '';
+    const reasoningTokens = j.usage?.completion_tokens_details?.reasoning_tokens || 0;
+    const info = {
+      text: stripThinking(raw),
+      finishReason: choice.finish_reason || '',
+      maxTokens,
+      completionTokens: j.usage?.completion_tokens,
+      reasoning: !!(reasoningText || reasoningTokens || /<think>/.test(raw)),
+      reasoningTokens
+    };
+    if (!info.text) console.warn('[RefFormat] Empty LLM response', j);
+    return info;
+  }
+
+  function describeEmpty(info) {
+    if (info.finishReason === 'length') {
+      return 'token limit (' + info.maxTokens + ') reached before the model produced an answer'
+        + (info.reasoning ? ' — it spent the budget on reasoning' + (info.reasoningTokens ? ' (' + info.reasoningTokens + ' reasoning tokens)' : '') : '')
+        + '. Increase "Max tokens" in \u2699 settings.';
+    }
+    return 'model returned no content (finish_reason: ' + (info.finishReason || 'n/a') + ')';
+  }
+
+  /** Send a single-turn prompt to the active provider and return the reply text (throws if empty). */
   async function llmComplete(prompt) {
     if (llmProvider() === 'openai') {
-      const base = llmApiBase();
-      const body = {
-        model: llmApiModelEl.value.trim(),
-        messages: [{ role: 'user', content: prompt }],
-        max_tokens: parseInt(llmMaxTokensEl.value, 10) || 250,
-        temperature: isNaN(parseFloat(llmTemperatureEl.value)) ? 0.3 : parseFloat(llmTemperatureEl.value)
-      };
-      const r = await fetch(base + '/chat/completions', {
-        method: 'POST', headers: llmApiHeaders(), body: JSON.stringify(body)
-      });
-      if (!r.ok) throw await llmApiError(r);
-      const j = await r.json();
-      let text = j.choices?.[0]?.message?.content ?? j.choices?.[0]?.text ?? '';
-      // Strip reasoning blocks some models (Qwen3, DeepSeek-R1) emit inline
-      return String(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+      const maxTokens = parseInt(llmMaxTokensEl.value, 10) || 250;
+      let info = await llmApiChat(prompt, maxTokens);
+      // Reasoning models may burn the whole budget thinking: retry once with a larger budget
+      if (!info.text && info.finishReason === 'length' && maxTokens < 4096) {
+        const bigger = Math.min(4096, Math.max(maxTokens * 4, 1024));
+        rlog('  LLM: empty answer at ' + maxTokens + ' tokens (' + (info.reasoning ? 'reasoning model' : 'truncated')
+          + '), retrying with ' + bigger + '…', 'warn');
+        info = await llmApiChat(prompt, bigger);
+      }
+      llmLastInfo = info;
+      if (!info.text) throw new Error(describeEmpty(info));
+      return info.text;
     }
     const reply = await llmEngine.chat.completions.create({
       messages: [{ role: 'user', content: prompt }],
       max_tokens: 250,
       temperature: 0.3
     });
-    return (reply.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    const choice = reply.choices?.[0] || {};
+    const info = { text: stripThinking(choice.message?.content), finishReason: choice.finish_reason || '', maxTokens: 250 };
+    llmLastInfo = info;
+    if (!info.text) throw new Error(describeEmpty(info));
+    return info.text;
   }
 
   function openLlmModal() {
@@ -3077,6 +3128,35 @@ Year: {year}
         + (e instanceof TypeError ? ' (network error — is the server running and CORS enabled?)' : '');
     } finally {
       btn.disabled = false;
+    }
+  });
+
+  $('llmTestModel').addEventListener('click', async () => {
+    const btn = $('llmTestModel');
+    llmStatus.classList.add('visible');
+    if (!llmApiBase()) { llmStatus.textContent = 'Please enter a base URL.'; return; }
+    const model = llmApiModelEl.value.trim();
+    if (!model) { llmStatus.textContent = 'Please enter a model name.'; return; }
+    btn.disabled = true;
+    btn.innerHTML = '<span class="spinner"></span>Testing';
+    llmStatus.textContent = 'Sending test prompt to ' + model + '…';
+    const t0 = performance.now();
+    try {
+      const reply = await llmComplete('Reply with the single word: OK');
+      const ms = Math.round(performance.now() - t0);
+      const inf = llmLastInfo || {};
+      const extra = [];
+      if (inf.completionTokens != null) extra.push(inf.completionTokens + ' tokens');
+      if (inf.reasoning) extra.push('reasoning model' + (inf.reasoningTokens ? ' (' + inf.reasoningTokens + ' reasoning tokens)' : '') + ' — use a generous Max tokens');
+      if (inf.maxTokens !== (parseInt(llmMaxTokensEl.value, 10) || 250)) extra.push('needed a retry with max_tokens=' + inf.maxTokens);
+      llmStatus.textContent = '\u2713 ' + model + ' responded in ' + ms + ' ms: "' + reply.slice(0, 200) + '"'
+        + (extra.length ? ' · ' + extra.join(' · ') : '');
+    } catch(e) {
+      llmStatus.textContent = '\u2717 Test failed: ' + e.message
+        + (e instanceof TypeError ? ' (network error — is the server running and CORS enabled for this origin?)' : '');
+    } finally {
+      btn.disabled = false;
+      btn.textContent = 'Test model';
     }
   });
 
