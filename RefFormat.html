@@ -448,6 +448,21 @@
     max-height: 60px; overflow-y: auto;
   }
   .llm-status.visible { display: block; }
+  .llm-provider-tabs { display: flex; gap: 6px; margin-bottom: 16px; }
+  .llm-provider-tabs label {
+    flex: 1; display: flex; align-items: center; gap: 6px; margin: 0;
+    padding: 8px 10px; border: 1px solid var(--border); border-radius: 6px;
+    cursor: pointer; font-weight: 600; color: var(--text);
+  }
+  .llm-provider-tabs label:has(input:checked) { border-color: var(--accent); background: var(--bg-input); }
+  .modal input.llm-text {
+    width: 100%; margin-bottom: 12px; padding: 6px 10px; font-family: var(--font-mono); font-size: 12px;
+    background: var(--bg-panel); color: var(--text); border: 1px solid var(--border); border-radius: var(--radius);
+  }
+  .llm-row { display: flex; gap: 6px; align-items: flex-start; }
+  .llm-row input.llm-text { flex: 1; }
+  .modal label.llm-inline { display: flex; align-items: center; gap: 6px; font-weight: 400; margin: -4px 0 12px; }
+  .llm-hint { font-size: 11px; color: var(--text-muted); margin: -6px 0 12px; line-height: 1.5; }
 
   @keyframes spin { to { transform: rotate(360deg); } }
   .spinner {
@@ -505,7 +520,8 @@
     </div>
     <span style="width:1px;height:20px;background:var(--border);margin:0 8px"></span>
     <button class="btn btn-secondary" id="btnAbstracts" title="Fetch abstracts">Abstracts</button>
-    <button class="btn btn-secondary" id="btnSummarize" title="Generate AI summaries using a local in-browser model (WebLLM)">AI Summaries</button>
+    <button class="btn btn-secondary" id="btnSummarize" title="Generate AI summaries (local WebLLM model or your own OpenAI-compatible endpoint)">AI Summaries</button>
+    <button class="btn btn-secondary" id="btnLlmSettings" title="AI summary settings (model / endpoint / prompt)" style="padding-left:8px;padding-right:8px">&#9881;</button>
     <button class="btn btn-secondary" id="btnClear" title="Clear all">Clear</button>
   </div>
 </header>
@@ -601,15 +617,40 @@
 
 <div class="modal-overlay" id="llmModal">
   <div class="modal">
-    <h3>Enable Local AI Summaries</h3>
-    <p>This runs a language model <strong>entirely in your browser</strong> using WebLLM + WebGPU. The model is downloaded once and cached. No data leaves your device.</p>
-    <label for="llmModelSelect">Model</label>
-    <select id="llmModelSelect">
-      <option value="gemma-2-2b-it-q4f16_1-MLC">Gemma 2 2B (best quality, ~1.4 GB)</option>
-      <option value="Qwen3-0.6B-q4f16_1-MLC">Qwen 3 0.6B (fast, ~400 MB)</option>
-      <option value="SmolLM2-360M-Instruct-q0f16-MLC">SmolLM2 360M (smallest, ~720 MB)</option>
-      <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 1B (~700 MB)</option>
-    </select>
+    <h3>AI Summaries</h3>
+    <div class="llm-provider-tabs">
+      <label><input type="radio" name="llmProvider" value="webllm" checked>Local (in browser)</label>
+      <label><input type="radio" name="llmProvider" value="openai">Custom endpoint (OpenAI-compatible)</label>
+    </div>
+    <div id="llmWebllmSection">
+      <p>This runs a language model <strong>entirely in your browser</strong> using WebLLM + WebGPU. The model is downloaded once and cached. No data leaves your device.</p>
+      <label for="llmModelSelect">Model</label>
+      <select id="llmModelSelect">
+        <option value="gemma-2-2b-it-q4f16_1-MLC">Gemma 2 2B (best quality, ~1.4 GB)</option>
+        <option value="Qwen3-0.6B-q4f16_1-MLC">Qwen 3 0.6B (fast, ~400 MB)</option>
+        <option value="SmolLM2-360M-Instruct-q0f16-MLC">SmolLM2 360M (smallest, ~720 MB)</option>
+        <option value="Llama-3.2-1B-Instruct-q4f16_1-MLC">Llama 3.2 1B (~700 MB)</option>
+      </select>
+    </div>
+    <div id="llmOpenaiSection" style="display:none">
+      <p>Sends title, authors and abstract of each reference to the endpoint below (<code>POST {base}/chat/completions</code>). Works with OpenAI, Ollama, LM Studio, vLLM, llama.cpp server, OpenRouter, etc. The server must allow CORS requests from this page.</p>
+      <label for="llmBaseUrl">Base URL</label>
+      <input type="text" class="llm-text" id="llmBaseUrl" placeholder="http://localhost:11434/v1" spellcheck="false">
+      <label for="llmApiKey">API key <span style="font-weight:400;color:#666">(optional for local servers)</span></label>
+      <input type="password" class="llm-text" id="llmApiKey" placeholder="sk-…" autocomplete="off" spellcheck="false">
+      <label class="llm-inline"><input type="checkbox" id="llmRememberKey">Remember API key in this browser (localStorage)</label>
+      <label for="llmApiModel">Model</label>
+      <div class="llm-row">
+        <input type="text" class="llm-text" id="llmApiModel" list="llmApiModelList" placeholder="e.g. gpt-4o-mini, llama3.1:8b" spellcheck="false">
+        <button class="btn btn-sm btn-outline" id="llmFetchModels" type="button" title="Query {base}/models">List models</button>
+      </div>
+      <datalist id="llmApiModelList"></datalist>
+      <label for="llmMaxTokens">Max tokens / temperature</label>
+      <div class="llm-row">
+        <input type="number" class="llm-text" id="llmMaxTokens" value="250" min="16" step="1">
+        <input type="number" class="llm-text" id="llmTemperature" value="0.3" min="0" max="2" step="0.1">
+      </div>
+    </div>
     <label for="llmPrompt">Prompt template <span style="font-weight:400;color:#666">(use {title}, {authors}, {journal}, {year}, {abstract})</span></label>
     <textarea id="llmPrompt" rows="4" style="width:100%;font-family:var(--font-mono);font-size:11px;margin-bottom:16px;resize:vertical">Summarize this academic paper in exactly 3 concise bullet points with a maximum of 100 characters each. Give just the bullet points, nothing else. Use markdown format (**bold**, *italic*, bullet points (- item) and paragraphs). Be specific about the contribution and findings.
 
@@ -621,6 +662,7 @@ Year: {year}
     <div class="llm-status" id="llmStatus"></div>
     <div class="modal-actions">
       <button class="btn btn-sm btn-outline" id="llmCancel">Cancel</button>
+      <button class="btn btn-sm btn-outline" id="llmSaveOnly" title="Save settings without running">Save</button>
       <button class="btn btn-sm btn-primary" id="llmConfirm">Download &amp; Run</button>
     </div>
   </div>
@@ -637,6 +679,8 @@ Year: {year}
   let summaries   = {};   // resolveKey -> text
   let statusInfo  = {};   // resolveKey -> { message, details? }
   let llmEngine   = null; // WebLLM engine instance
+  let llmEngineModel = null; // model id the WebLLM engine was loaded with
+  let llmReady    = false; // true once the user confirmed settings (and engine loaded, for WebLLM)
   let llmLoading  = false;
 
   /* ═══ DOM ═══ */
@@ -2383,6 +2427,10 @@ Year: {year}
 
     const webllm = await import('https://esm.run/@mlc-ai/web-llm');
 
+    if (llmEngine && llmEngineModel !== modelId) {
+      try { await llmEngine.unload(); } catch(_) {}
+      llmEngine = null;
+    }
     llmEngine = await webllm.CreateMLCEngine(modelId, {
       initProgressCallback: (report) => {
         progressBar.classList.add('active');
@@ -2392,16 +2440,134 @@ Year: {year}
         btnSummarize.innerHTML = '<span class="spinner"></span>Loading\u2026';
       }
     });
+    llmEngineModel = modelId;
+  }
+
+  /* ── LLM settings (persisted in localStorage) ── */
+  const LLM_SETTINGS_KEY = 'refformat.llmSettings';
+  const llmBaseUrlEl   = $('llmBaseUrl');
+  const llmApiKeyEl    = $('llmApiKey');
+  const llmRememberKeyEl = $('llmRememberKey');
+  const llmApiModelEl  = $('llmApiModel');
+  const llmMaxTokensEl = $('llmMaxTokens');
+  const llmTemperatureEl = $('llmTemperature');
+
+  function llmProvider() {
+    const r = document.querySelector('input[name="llmProvider"]:checked');
+    return r ? r.value : 'webllm';
+  }
+
+  function updateLlmModalUI() {
+    const p = llmProvider();
+    $('llmWebllmSection').style.display = p === 'webllm' ? '' : 'none';
+    $('llmOpenaiSection').style.display = p === 'openai' ? '' : 'none';
+    const confirmBtn = $('llmConfirm');
+    if (!confirmBtn.disabled) {
+      confirmBtn.textContent = p === 'webllm'
+        ? (llmEngine && llmEngineModel === llmModelSelect.value ? 'Run' : 'Download \u0026 Run')
+        : 'Run';
+    }
+  }
+
+  function saveLlmSettings() {
+    const s = {
+      provider: llmProvider(),
+      webllmModel: llmModelSelect.value,
+      prompt: llmPromptEl.value,
+      baseUrl: llmBaseUrlEl.value.trim(),
+      model: llmApiModelEl.value.trim(),
+      maxTokens: llmMaxTokensEl.value,
+      temperature: llmTemperatureEl.value,
+      rememberKey: llmRememberKeyEl.checked,
+      apiKey: llmRememberKeyEl.checked ? llmApiKeyEl.value : ''
+    };
+    try { localStorage.setItem(LLM_SETTINGS_KEY, JSON.stringify(s)); } catch(_) {}
+  }
+
+  function loadLlmSettings() {
+    let s;
+    try { s = JSON.parse(localStorage.getItem(LLM_SETTINGS_KEY) || 'null'); } catch(_) {}
+    if (!s) return;
+    const radio = document.querySelector('input[name="llmProvider"][value="' + (s.provider === 'openai' ? 'openai' : 'webllm') + '"]');
+    if (radio) radio.checked = true;
+    if (s.webllmModel && [...llmModelSelect.options].some(o => o.value === s.webllmModel)) llmModelSelect.value = s.webllmModel;
+    if (s.prompt) llmPromptEl.value = s.prompt;
+    if (s.baseUrl) llmBaseUrlEl.value = s.baseUrl;
+    if (s.model) llmApiModelEl.value = s.model;
+    if (s.maxTokens) llmMaxTokensEl.value = s.maxTokens;
+    if (s.temperature !== undefined && s.temperature !== '') llmTemperatureEl.value = s.temperature;
+    llmRememberKeyEl.checked = !!s.rememberKey;
+    if (s.rememberKey && s.apiKey) llmApiKeyEl.value = s.apiKey;
+  }
+
+  function llmApiBase() {
+    return llmBaseUrlEl.value.trim().replace(/\/+$/, '').replace(/\/chat\/completions$/, '');
+  }
+
+  function llmApiHeaders() {
+    const h = { 'Content-Type': 'application/json' };
+    const key = llmApiKeyEl.value.trim();
+    if (key) h['Authorization'] = 'Bearer ' + key;
+    return h;
+  }
+
+  async function llmApiError(r) {
+    let msg = 'HTTP ' + r.status;
+    try {
+      const t = await r.text();
+      try { const j = JSON.parse(t); msg += ': ' + (j.error?.message || j.error || j.message || t); }
+      catch(_) { if (t) msg += ': ' + t.slice(0, 300); }
+    } catch(_) {}
+    return new Error(msg);
+  }
+
+  async function fetchApiModels() {
+    const base = llmApiBase();
+    if (!base) throw new Error('Enter a base URL first.');
+    const r = await fetch(base + '/models', { headers: llmApiHeaders() });
+    if (!r.ok) throw await llmApiError(r);
+    const j = await r.json();
+    const list = (j.data || j.models || []).map(m => typeof m === 'string' ? m : (m.id || m.name)).filter(Boolean);
+    return list.sort();
+  }
+
+  /** Send a single-turn prompt to the active provider and return the reply text. */
+  async function llmComplete(prompt) {
+    if (llmProvider() === 'openai') {
+      const base = llmApiBase();
+      const body = {
+        model: llmApiModelEl.value.trim(),
+        messages: [{ role: 'user', content: prompt }],
+        max_tokens: parseInt(llmMaxTokensEl.value, 10) || 250,
+        temperature: isNaN(parseFloat(llmTemperatureEl.value)) ? 0.3 : parseFloat(llmTemperatureEl.value)
+      };
+      const r = await fetch(base + '/chat/completions', {
+        method: 'POST', headers: llmApiHeaders(), body: JSON.stringify(body)
+      });
+      if (!r.ok) throw await llmApiError(r);
+      const j = await r.json();
+      let text = j.choices?.[0]?.message?.content ?? j.choices?.[0]?.text ?? '';
+      // Strip reasoning blocks some models (Qwen3, DeepSeek-R1) emit inline
+      return String(text).replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+    }
+    const reply = await llmEngine.chat.completions.create({
+      messages: [{ role: 'user', content: prompt }],
+      max_tokens: 250,
+      temperature: 0.3
+    });
+    return (reply.choices?.[0]?.message?.content || '').replace(/<think>[\s\S]*?<\/think>/g, '').trim();
+  }
+
+  function openLlmModal() {
+    llmStatus.classList.remove('visible');
+    llmStatus.textContent = '';
+    updateLlmModalUI();
+    llmModal.classList.add('visible');
   }
 
   async function doSummarize() {
-    if (!llmEngine && !llmLoading) {
-      llmModal.classList.add('visible');
-      llmStatus.classList.remove('visible');
-      llmStatus.textContent = '';
-      return;
-    }
     if (llmLoading) return; // already loading
+    if (!llmReady) { openLlmModal(); return; }
     await runSummarization();
   }
 
@@ -2437,12 +2603,7 @@ Year: {year}
         .replace(/\{abstract\}/g, abs ? 'Abstract: ' + abs : '(No abstract available.)');
 
       try {
-        const reply = await llmEngine.chat.completions.create({
-          messages: [{ role: 'user', content: prompt }],
-          max_tokens: 250,
-          temperature: 0.3
-        });
-        const text = reply.choices?.[0]?.message?.content?.trim();
+        const text = await llmComplete(prompt);
         if (text) {
           summaries[ref.key] = text;
           rlog(label + '  LLM ✓', 'ok');
@@ -2884,19 +3045,92 @@ Year: {year}
   });
 
   $('llmCancel').addEventListener('click', () => llmModal.classList.remove('visible'));
+  $('btnLlmSettings').addEventListener('click', openLlmModal);
+  document.querySelectorAll('input[name="llmProvider"]').forEach(r => r.addEventListener('change', () => {
+    llmStatus.classList.remove('visible'); updateLlmModalUI();
+  }));
+  llmModelSelect.addEventListener('change', updateLlmModalUI);
+  $('llmSaveOnly').addEventListener('click', () => {
+    saveLlmSettings();
+    // Settings for an already-loaded WebLLM engine or any custom endpoint take effect immediately
+    llmReady = llmProvider() === 'openai'
+      ? !!(llmApiBase() && llmApiModelEl.value.trim())
+      : !!(llmEngine && llmEngineModel === llmModelSelect.value);
+    llmModal.classList.remove('visible');
+  });
+  $('llmFetchModels').addEventListener('click', async () => {
+    const btn = $('llmFetchModels');
+    btn.disabled = true;
+    llmStatus.textContent = 'Fetching model list…';
+    llmStatus.classList.add('visible');
+    try {
+      const models = await fetchApiModels();
+      const dl = $('llmApiModelList');
+      dl.innerHTML = '';
+      models.forEach(m => { const o = document.createElement('option'); o.value = m; dl.appendChild(o); });
+      if (!llmApiModelEl.value.trim() && models.length) llmApiModelEl.value = models[0];
+      llmStatus.textContent = models.length
+        ? models.length + ' model(s): ' + models.join(', ')
+        : 'Endpoint returned no models — enter the model name manually.';
+    } catch(e) {
+      llmStatus.textContent = 'Could not list models: ' + e.message
+        + (e instanceof TypeError ? ' (network error — is the server running and CORS enabled?)' : '');
+    } finally {
+      btn.disabled = false;
+    }
+  });
+
   $('llmConfirm').addEventListener('click', async () => {
-    const modelId = llmModelSelect.value;
     const confirmBtn = $('llmConfirm');
+    saveLlmSettings();
+
+    if (llmProvider() === 'openai') {
+      if (!llmApiBase()) { llmStatus.textContent = 'Please enter a base URL.'; llmStatus.classList.add('visible'); return; }
+      if (!llmApiModelEl.value.trim()) { llmStatus.textContent = 'Please enter a model name.'; llmStatus.classList.add('visible'); return; }
+      confirmBtn.disabled = true;
+      confirmBtn.textContent = 'Testing\u2026';
+      llmStatus.textContent = 'Testing endpoint…';
+      llmStatus.classList.add('visible');
+      try {
+        await llmComplete('Reply with the single word: OK');
+        llmReady = true;
+        llmModal.classList.remove('visible');
+        llmStatus.classList.remove('visible');
+        confirmBtn.disabled = false;
+        updateLlmModalUI();
+        await runSummarization();
+      } catch(e) {
+        llmStatus.textContent = 'Error: ' + e.message
+          + (e instanceof TypeError ? ' (network error — is the server running and CORS enabled for this origin?)' : '');
+        llmStatus.classList.add('visible');
+        confirmBtn.disabled = false;
+        confirmBtn.textContent = 'Retry';
+      }
+      return;
+    }
+
+    const modelId = llmModelSelect.value;
+    if (llmEngine && llmEngineModel === modelId) {
+      llmReady = true;
+      llmModal.classList.remove('visible');
+      await runSummarization();
+      return;
+    }
     confirmBtn.disabled = true;
     confirmBtn.textContent = 'Downloading\u2026';
     llmStatus.textContent = 'Checking WebGPU support...';
     llmStatus.classList.add('visible');
     llmLoading = true;
+    llmReady = false;
 
     try {
       await initLLMEngine(modelId);
+      llmLoading = false;
+      llmReady = true;
       llmModal.classList.remove('visible');
       llmStatus.classList.remove('visible');
+      confirmBtn.disabled = false;
+      updateLlmModalUI();
       await runSummarization();
     } catch(e) {
       llmStatus.textContent = 'Error: ' + e.message;
@@ -2906,6 +3140,8 @@ Year: {year}
       llmLoading = false;
     }
   });
+  loadLlmSettings();
+  updateLlmModalUI();
 
   /* ── Panel resizer (horizontal) ── */
   const panelResizer = $('panelResizer');
